@@ -1,59 +1,69 @@
 # Coreference Resolution
 
-This repository contains the code used for the experiments presented in *Coreference in Context: Portuguese Evaluation of Multilingual and Monolingual Models*.
+This repository contains code for experiments comparing language-specific coreference resolution models and a jointly trained Romance multilingual model, with the pretrained CorPipe 25 system used as an external reference. The encoder-based implementation follows the span-ranking approach of Lee et al. (2017) and builds on the implementation by Joshi et al. (2019): https://github.com/mandarjoshi90/coref.
 
-The experiments compare language-specific coreference resolution models, a jointly trained Romance multilingual model, and the pretrained CorPipe 25 system.
+## Repository structure
 
-## Implementation
+| Path | Purpose |
+| --- | --- |
+| `coref_loader/corefud_to_jsonlines.py` | CorefUD CoNLL-U to JSONLines conversion |
+| `coref_loader/corefpt_to_jsonlines.py` | Coref-PT source to JSONLines conversion |
+| `coref_loader/ontocorefit_to_jsonlines.py` | OntoCorefIT conversion code; uses fixed input paths |
+| `scripts/prepare_corefpt_sentseg.py` | Coref-PT sentence-segmentation preparation |
+| `coref_loader/training/main_trainer.py` | Encoder-based training |
+| `coref_loader/training/test_metrics.py` | Checkpoint-based metric calculation |
+| `predict_conllu.py` | Generate predictions in CoNLL-U |
+| `scripts/slurm/` | Recorded SLURM jobs for training, development-set selection, testing, and scoring |
+| `requirements.txt` | Declared Python dependencies |
 
-The encoder-based coreference resolution implementation follows the span-ranking approach of Lee et al. (2017) and is based on the publicly available BERT-based implementation by Joshi et al. (2019):
+## Dependencies and data
 
-https://github.com/mandarjoshi90/coref
+The provided `requirements.txt` declares `torch==2.1.2`, `transformers==4.39.3`, `numpy`, `scipy`, `tqdm`, `sentencepiece`, and `sacremoses`. The original SLURM jobs used a GPU-cluster environment; the package installation procedure was **not validated** in a clean environment during this review.
 
-The original implementation is distributed under the Apache License 2.0 license. The code was adapted for the datasets, pretrained encoders, training configurations, prediction pipeline, and evaluation procedures used in the experiments.
+The experiments cover Coref-PT, Spanish AnCora, Catalan AnCora, French ANCOR, French Democrat, and OntoCorefIT. **The archive does not contain these datasets or their prepared train/development/test files.** They must be obtained separately subject to their release conditions. For the encoder-based loader, data are read from files named `train.jsonlines`, `dev.jsonlines`, and `test.jsonlines` in a specified data directory; a record contains `doc_key`, `sentences`, and, for annotated data, `clusters`. The loader also accepts `speakers`.
 
-## Datasets
+### CorefUD CoNLL-U
 
-The experiments use six datasets across five Romance languages:
+For an input directory containing `.conllu` files:
 
-- Coref-PT — Portuguese
-- Spanish AnCora — Spanish
-- Catalan AnCora — Catalan
-- French ANCOR — French
-- French Democrat — French
-- OntoCorefIT — Italian
+```bash
+python -m coref_loader.corefud_to_jsonlines \
+  --input_dir /path/to/corefud_input \
+  --output_dir /path/to/output_dataset \
+  --split_name train
+```
 
-The datasets are divided into training, development, and test splits. The Romance multilingual experiment combines the training splits, while development and test data remain separated by dataset.
+This produces `/path/to/output_dataset/train.jsonlines`. The converter skips CoNLL-U empty-node rows and multiword-token rows. The caller must provide the appropriate input documents for each split; the converter does **not** create a reproducible train/dev/test partition by itself.
 
-## Data preparation
+### Coref-PT
 
-The encoder-based experiments use data converted to the JSONLines format expected by the coreference model. Predictions are evaluated using corresponding CoNLL-U representations and the CorefUD scorer.
+The converter expects a source file named `Corref-PT-SemEval.txt` inside `--input_dir`:
 
-For the corrected Coref-PT experiments, the source data were decoded using CP1252. Empty nodes were not included in the final experimental representations.
+```bash
+python -m coref_loader.corefpt_to_jsonlines \
+  --input_dir /path/to/corefpt_input \
+  --output_dir /path/to/output_dataset \
+  --split_name train
+```
 
-## Training and evaluation
+This produces `/path/to/output_dataset/train.jsonlines`.
 
-The language-specific models use pretrained Transformer encoders for their respective languages. The jointly trained Romance multilingual model uses mDeBERTa-v3-base.
+## Training, prediction, and evaluation: retained experiment records
 
-Model checkpoints and mention thresholds are selected using development-set performance. Evaluation uses MUC, B³, CEAF-e, and CoNLL F1.
+Training is implemented in `coref_loader/training/main_trainer.py`. The `scripts/slurm/` directory contains the historical commands and environment settings used in the experiments, including the language-specific retrainings and the jointly trained Romance multilingual model with mDeBERTa-v3-base. These scripts require adaptation to the execution environment: they contain cluster-specific paths, job settings, and dependencies on local datasets and cached pretrained encoders.
 
-The Romance multilingual experiment uses restricted sequence and candidate limits because of GPU memory constraints. These settings should be considered when interpreting model comparisons.
+`predict_conllu.py` contains the CoNLL-U prediction procedure; `coref_loader/training/test_metrics.py` contains model-based metric calculations. Development-set checkpoint and mention-threshold selection is recorded in the SLURM jobs. Final evaluation used MUC, B³, CEAF-e, and CoNLL F1, including calls to an **external CorefUD scorer not included in this repository**.
 
-## Reproducing the experiments
+## Important interpretation and reproducibility limits
 
-Execution instructions must be provided for the following steps:
+- The original CorPipe 25 evaluation scores were retained for comparison with the retrained encoder-based models; a complete CorPipe reproduction pipeline is not included here.
+- The original link-level error analysis was not rerun on predictions from the retrained Romance model.
+- The corrected Coref-PT experiments used CP1252. The original CorPipe evaluation did not use this corrected representation, so the input conditions are not identical for that comparison.
+- GPU memory constraints led to more restrictive multilingual settings and adjustments in some language-specific reruns. The conditions should not be treated as strictly matched controlled experiments.
+- The final experimental representations excluded empty nodes, so omitted mentions were not directly evaluated.
+- Prepared data, selected checkpoints, pretrained encoder caches, and the external scorer are not packaged with this archive. Complete numerical reproduction cannot be claimed from this archive alone.
+- Some historical scripts contain absolute cluster paths and identifiers. Inspect and anonymize repository contents before using them in double-anonymous review. Avoid adding personal account links or institution names to the anonymous copy.
 
-1. Installing the required dependencies.
-2. Obtaining and preparing the datasets.
-3. Running language-specific training.
-4. Running Romance multilingual training.
-5. Generating predictions with the selected checkpoints.
-6. Evaluating predictions using the CorefUD scorer.
+## Attribution
 
-The exact commands, configuration files, dependency versions, and required paths must be verified against the repository before these instructions can be completed.
-
-## Limitations
-
-The original CorPipe evaluation results were retained for comparison with the retrained encoder-based models. The prediction-level error analysis also uses predictions from the original Romance multilingual model rather than its retrained version.
-
-Computational restrictions required configuration adjustments for some experiments, and the final test representations do not support direct evaluation of coreference involving omitted mentions.
+The underlying Joshi et al. (2019) implementation is available at https://github.com/mandarjoshi90/coref and is distributed under Apache License 2.0. See the included `LICENSE` file for the repository's license information.
